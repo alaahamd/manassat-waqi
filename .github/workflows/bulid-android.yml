@@ -1,0 +1,56 @@
+name: Build Manassat Waqi APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Check source archive
+        run: test -f manassat_waqi_source.zip
+
+      - name: Extract project
+        run: unzip -o manassat_waqi_source.zip -d .
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Generate Android platform
+        run: |
+          flutter create \
+            --platforms=android \
+            --org iq.gov.mop \
+            --project-name manassat_waqi \
+            /tmp/waqi_scaffold
+          cp -R /tmp/waqi_scaffold/android manassat_waqi/android
+
+      - name: Install dependencies
+        working-directory: manassat_waqi
+        run: flutter pub get
+
+      - name: Build APK
+        working-directory: manassat_waqi
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v5
+        with:
+          name: Manassat-Waqi-APK
+          path: manassat_waqi/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
