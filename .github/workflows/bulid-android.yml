@@ -50,67 +50,63 @@ jobs:
         working-directory: manassat_waqi
         shell: bash
         run: |
-          python3 - <<'PY'
+          python3 - <<'PYCODE'
           import json
           import re
           from pathlib import Path
           from urllib.parse import unquote, urlparse
 
-          def patch_compile_sdk(path: Path, required: bool = True) -> bool:
+          def patch_compile_sdk(path: Path, required=True):
               if not path.exists():
                   if required:
-                      raise SystemExit(f'Missing Gradle file: {path}')
-                  return False
+                      raise SystemExit(f"Missing Gradle file: {path}")
+                  return
+              text = path.read_text(encoding="utf-8")
+              if path.suffix == ".kts":
+                  # Kotlin DSL requires an equals sign: compileSdk = 36
+                  updated, count = re.subn(
+                      r"(?m)^(\s*compileSdk\s*=\s*).+$",
+                      r"\g<1>36", text
+                  )
+                  if count == 0:
+                      raise SystemExit(f"No Kotlin compileSdk assignment found in {path}")
+              else:
+                  # Groovy DSL accepts compileSdkVersion 36 or compileSdk 36.
+                  updated, count = re.subn(
+                      r"(?m)^(\s*)(compileSdkVersion|compileSdk)\s+.*$",
+                      r"\g<1>compileSdkVersion 36", text
+                  )
+                  if count == 0:
+                      updated, count = re.subn(
+                          r"(?m)^(\s*compileSdkVersion\s*=\s*).+$",
+                          r"\g<1>36", text
+                      )
+                  if count == 0:
+                      raise SystemExit(f"No Groovy compileSdk declaration found in {path}")
+              path.write_text(updated, encoding="utf-8")
+              print(f"Updated {path} to API 36")
 
-              source = path.read_text(encoding='utf-8')
-              patterns = [
-                  r'(?m)^(\s*compileSdk\s*=\s*).+$',
-                  r'(?m)^(\s*compileSdkVersion\s*=\s*).+$',
-                  r'(?m)^(\s*compileSdkVersion\s+).+$',
-                  r'(?m)^(\s*compileSdk\s+).+$',
-              ]
-              updated = source
-              replacements = 0
-              for pattern in patterns:
-                  updated, count = re.subn(pattern, r'\g<1>36', updated)
-                  replacements += count
-
-              if replacements == 0:
-                  if required:
-                      raise SystemExit(f'No compileSdk declaration found in {path}')
-                  print(f'No compileSdk declaration to change in {path}')
-                  return False
-
-              path.write_text(updated, encoding='utf-8')
-              print(f'Updated {path} to compileSdk 36')
-              return True
-
-          # Set the application module to API 36.
-          app_gradle = Path('android/app/build.gradle.kts')
+          app_gradle = Path("android/app/build.gradle.kts")
           if not app_gradle.exists():
-              app_gradle = Path('android/app/build.gradle')
+              app_gradle = Path("android/app/build.gradle")
           patch_compile_sdk(app_gradle)
 
-          # file_picker is the failing Android library named in the Gradle log.
-          config_path = Path('.dart_tool/package_config.json')
-          config = json.loads(config_path.read_text(encoding='utf-8'))
-          package = next((p for p in config['packages'] if p['name'] == 'file_picker'), None)
+          config = json.loads(Path(".dart_tool/package_config.json").read_text())
+          package = next((p for p in config["packages"] if p["name"] == "file_picker"), None)
           if package is None:
-              raise SystemExit('file_picker was not found in .dart_tool/package_config.json')
-
-          root_uri = package['rootUri']
-          if root_uri.startswith('file:'):
+              raise SystemExit("file_picker was not found in package_config.json")
+          root_uri = package["rootUri"]
+          if root_uri.startswith("file:"):
               package_root = Path(unquote(urlparse(root_uri).path))
           else:
-              package_root = (Path('.dart_tool') / root_uri).resolve()
-
-          plugin_gradle = package_root / 'android' / 'build.gradle'
+              package_root = (Path(".dart_tool") / root_uri).resolve()
+          plugin_gradle = package_root / "android" / "build.gradle"
           if not plugin_gradle.exists():
-              plugin_gradle = package_root / 'android' / 'build.gradle.kts'
+              plugin_gradle = package_root / "android" / "build.gradle.kts"
           patch_compile_sdk(plugin_gradle)
-          PY
+          PYCODE
 
-          echo 'Application compileSdk:'
+          echo "Application compileSdk:"
           grep -nE 'compileSdk(Version)?' android/app/build.gradle* || true
 
       - name: Build APK
